@@ -1,0 +1,948 @@
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="form-group"><label>Observações Adicionais</label><textarea id="cad-obs" rows="2"></textarea></div>
+                        <button type="submit" class="btn good" style="width: 100%;">Gerar Dívida e Parcelas</button>
+                    </form>
+                </div>
+            </div>
+
+            <div id="tab-clientes" class="tab-content">
+                <h2 style="margin-bottom:1rem;">Gerenciamento de Clientes e Dívidas</h2>
+                <div class="form-group inline" style="max-width: 600px; margin-bottom: 1.5rem;">
+                    <input type="text" id="filtro-cliente-nome" placeholder="🔍 Buscar por nome do cliente...">
+                    <select id="filtro-cliente-status">
+                        <option value="todos">Todos os status</option>
+                        <option value="ativo">Com dívida ativa</option>
+                        <option value="quitado">Quitados</option>
+                        <option value="atrasado">Com atraso</option>
+                    </select>
+                </div>
+                <div id="clientes-lista-container"></div>
+            </div>
+
+            <div id="tab-relatorios" class="tab-content">
+                <div class="panel-box">
+                    <h3>Filtros do Relatório Geral</h3>
+                    <div class="form-group inline">
+                        <div><label>De (Início)</label><input type="date" id="rel-data-de"></div>
+                        <div><label>Até (Fim)</label><input type="date" id="rel-data-ate"></div>
+                        <div><label>Filtrar Operação</label>
+                            <select id="rel-tipo">
+                                <option value="todos">Todos os Eventos</option>
+                                <option value="lucro">Apenas Lucro de Juros</option>
+                                <option value="amortizacao">Apenas Amortizações</option>
+                                <option value="recebimento">Todos os Recebimentos</option>
+                                <option value="saida">Saídas / Retiradas</option>
+                                <option value="deposito">Depósitos Bancários</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button class="btn" id="btn-gerar-relatorio">Filtrar Relatório</button>
+                </div>
+
+                <div class="panel-box">
+                    <h3>Resultados Obtidos</h3>
+                    <div style="margin-bottom:1rem; font-size:1rem; display:flex; gap:1.5rem; flex-wrap:wrap;" id="rel-totais">
+                        <span><strong>Total Entradas:</strong> <span class="green" id="rel-t-entradas">R$ 0,00</span></span>
+                        <span><strong>Total Lucro (Juros):</strong> <span class="green" id="rel-t-juros">R$ 0,00</span></span>
+                        <span><strong>Total Saídas:</strong> <span class="red" id="rel-t-saidas">R$ 0,00</span></span>
+                    </div>
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Data Evento</th>
+                                    <th>Ref. Cliente</th>
+                                    <th>Tipo de Fluxo</th>
+                                    <th>Detalhamento</th>
+                                    <th>Valor Bruto</th>
+                                    <th>Lucro (Juros)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbl-relatorio-corpo"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-balancete" class="tab-content">
+                <div class="panel-box">
+                    <h3>Balancete Consolidado de Juros por Competência (Vencimento Real)</h3>
+                    <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 1.5rem;">
+                        O lucro exibido abaixo é agrupado pelo **mês e ano de vencimento real da parcela**, garantindo a análise correta do período de competência independentemente do dia em que o pagamento foi realizado.
+                    </p>
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Mês / Ano Competência</th>
+                                    <th>Lucro Realizado (Juros das Parcelas)</th>
+                                    <th>Total Bruto Recebido (Capital + Juros)</th>
+                                    <th>Status de Fechamento</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbl-balancete-corpo"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div class="modal" id="modal-recebimento">
+        <div class="modal-content">
+            <h3 style="margin-bottom:1rem;" id="modal-rec-titulo">Registrar Recebimento</h3>
+            <div class="form-group">
+                <label>Forma de Pagamento / Tipo</label>
+                <select id="modal-rec-tipo">
+                    <option value="integral">Valor Integral da Parcela</option>
+                    <option value="parcial">Pagamento Parcial (Abatimento)</option>
+                </select>
+            </div>
+            <div class="form-group" id="grp-modal-parcial" style="display:none;">
+                <label>Valor Pago Recebido (R$)</label>
+                <input type="number" step="0.01" id="modal-rec-valor" placeholder="0.00">
+            </div>
+            <div class="form-group">
+                <label>Data de Recebimento (Lançamento)</label>
+                <input type="date" id="modal-rec-data">
+            </div>
+            <div class="modal-buttons">
+                <button class="btn secondary" id="modal-rec-cancelar">Voltar</button>
+                <button class="btn good" id="modal-rec-confirmar">Confirmar Lançamento</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container"></div>
+
+    <script>
+        // ============================================================================
+        // BANCO DE DADOS EM LOCALSTORAGE COM ESTRUTURA PARA SISTEMA R30
+        // ============================================================================
+        let DB = {
+            caixaSaldo: 0,
+            movimentacoes: [],
+            depositos: [],
+            clientes: []
+        };
+
+        function carregarBanco() {
+            const dados = localStorage.getItem('romao_cred_r30_db');
+            if (dados) {
+                try {
+                    DB = JSON.parse(dados);
+                } catch(e) {
+                    exibirToast("Erro ao ler banco de dados. Criando novo.", "error");
+                }
+            } else {
+                DB.caixaSaldo = 10000; 
+                DB.movimentacoes.push({
+                    data: new Date().toISOString().split('T')[0],
+                    tipo: 'INJEÇÃO',
+                    desc: 'Aporte de Inicialização de Caixa',
+                    valor: 10000
+                });
+                salvarBanco();
+            }
+        }
+
+        function salvarBanco() {
+            localStorage.setItem('romao_cred_r30_db', JSON.stringify(DB));
+            atualizarDashboard();
+        }
+
+        // ============================================================================
+        // CONTROLE DE NAVEGAÇÃO E AUTENTICAÇÃO
+        // ============================================================================
+        document.getElementById('login-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const u = document.getElementById('login-user').value.trim();
+            const s = document.getElementById('login-pass').value;
+            
+            if(u.toLowerCase() === 'admin' && s === '1234') {
+                document.getElementById('login-screen').style.display = 'none';
+                document.getElementById('app-screen').style.display = 'flex';
+                exibirToast("Acesso autorizado com sucesso!", "success");
+                inicializarApp();
+            } else {
+                exibirToast("Usuário ou senha incorretos.", "error");
+            }
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', function() {
+            document.getElementById('app-screen').style.display = 'none';
+            document.getElementById('login-screen').style.display = 'flex';
+            document.getElementById('login-pass').value = '';
+        });
+
+        const botoesAbas = document.querySelectorAll('.tab-btn');
+        const conteudosAbas = document.querySelectorAll('.tab-content');
+
+        botoesAbas.forEach(btn => {
+            btn.addEventListener('click', () => {
+                botoesAbas.forEach(b => b.classList.remove('active'));
+                conteudosAbas.forEach(c => c.classList.remove('active'));
+
+                btn.classList.add('active');
+                const destino = btn.getAttribute('data-tab');
+                document.getElementById(destino).classList.add('active');
+
+                if (destino === 'tab-dashboard') atualizarDashboard();
+                if (destino === 'tab-cobrancas') renderizarCobrancasDoDia();
+                if (destino === 'tab-caixa') renderizarCaixaExtrato();
+                if (destino === 'tab-depositos') renderizarDepositosBancarios();
+                if (destino === 'tab-clientes') renderizarClientesLista();
+                if (destino === 'tab-relatorios') gerenciarFiltrosRelatorio();
+                if (destino === 'tab-balancete') renderizarBalanceteJuros();
+            });
+        });
+
+        // ============================================================================
+        // ENGENHARIA DE GERAÇÃO DE PARCELAS / REGRAS DE NEGÓCIO
+        // ============================================================================
+        document.getElementById('form-cadastro-divida').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const nome = document.getElementById('cad-nome').value.trim();
+            const cpf = document.getElementById('cad-cpf').value.trim();
+            const tel = document.getElementById('cad-tel').value.trim();
+            const capPuro = parseFloat(document.getElementById('cad-v-emprestado').value);
+            const valTotal = parseFloat(document.getElementById('cad-v-total').value);
+            const qtdParc = parseInt(document.getElementById('cad-qtd-parcelas').value);
+            const intervalo = parseInt(document.getElementById('cad-intervalo').value);
+            const dataInicStr = document.getElementById('cad-data-inicio').value;
+            const dataFimStr = document.getElementById('cad-data-final').value;
+            const obs = document.getElementById('cad-obs').value.trim();
+
+            if (valTotal <= capPuro) {
+                exibirToast("O valor total com juros deve ser estritamente maior que o Capital Puro.", "error");
+                return;
+            }
+
+            if (DB.caixaSaldo < capPuro) {
+                exibirToast("Saldo em caixa insuficiente para realizar este empréstimo.", "error");
+                return;
+            }
+
+            const diasPermitidos = [
+                document.getElementById('chk-dom').checked,
+                document.getElementById('chk-seg').checked,
+                document.getElementById('chk-ter').checked,
+                document.getElementById('chk-qua').checked,
+                document.getElementById('chk-qui').checked,
+                document.getElementById('chk-sex').checked,
+                document.getElementById('chk-sab').checked
+            ];
+
+            let parcelasGeradas = [];
+            let jurosTotal = valTotal - capPuro;
+            let valorParcelaBruta = valTotal / qtdParc;
+            let jurosPorParcela = jurosTotal / qtdParc;
+            let capitalPorParcela = capPuro / qtdParc;
+
+            let dataCorrente = new Date(dataInicStr + 'T00:00:00');
+            let dataLimite = dataFimStr ? new Date(dataFimStr + 'T00:00:00') : null;
+
+            for (let i = 1; i <= qtdParc; i++) {
+                if (i > 1) {
+                    dataCorrente.setDate(dataCorrente.getDate() + intervalo);
+                }
+
+                while (!diasPermitidos[dataCorrente.getDay()]) {
+                    dataCorrente.setDate(dataCorrente.getDate() + 1);
+                }
+
+                if (dataLimite && dataCorrente > dataLimite) {
+                    exibirToast(`Aviso: Geração interrompida na parcela ${i} devido ao limite de data configurado.`, "warning");
+                    break;
+                }
+
+                parcelasGeradas.push({
+                    numero: i,
+                    dataVencimento: dataCorrente.toISOString().split('T')[0],
+                    valorOriginal: valorParcelaBruta,
+                    valorCapitalPuro: capitalPorParcela,
+                    valorJurosOrig: jurosPorParcela,
+                    valorSaldoDevedor: valorParcelaBruta,
+                    status: 'PENDENTE',
+                    pagamentos: []
+                });
+            }
+
+            let novoCliente = {
+                id: 'c_' + Date.now(),
+                nome: nome,
+                cpf: cpf,
+                telefone: tel,
+                obs: obs,
+                dataCadastro: new Date().toISOString().split('T')[0],
+                divida: {
+                    capitalPuroOriginal: capPuro,
+                    valorTotalOriginal: valTotal,
+                    parcelas: parcelasGeradas
+                }
+            };
+
+            DB.clientes.push(novoCliente);
+
+            DB.caixaSaldo -= capPuro;
+            DB.movimentacoes.push({
+                data: new Date().toISOString().split('T')[0],
+                tipo: 'RETIRADA',
+                desc: `Empréstimo Concedido para: ${nome}`,
+                valor: capPuro
+            });
+
+            salvarBanco();
+            exibirToast("Dívida registrada e capital retirado do caixa com sucesso!", "success");
+            document.getElementById('form-cadastro-divida').reset();
+            document.getElementById('nav-btn-clientes').click();
+        });
+
+        // ============================================================================
+        // SISTEMA DE CAIXA E DEPÓSITOS
+        // ============================================================================
+        document.getElementById('btn-injetar-caixa').addEventListener('click', () => tratarOperacaoCaixa('INJEÇÃO'));
+        document.getElementById('btn-retirar-caixa').addEventListener('click', () => tratarOperacaoCaixa('RETIRADA'));
+
+        function tratarOperacaoCaixa(tipo) {
+            const vInput = document.getElementById('caixa-valor');
+            const dInput = document.getElementById('caixa-desc');
+            const valor = parseFloat(vInput.value);
+            const desc = dInput.value.trim();
+
+            if (!valor || valor <= 0 || !desc) {
+                exibirToast("Preencha o valor maior que zero e insira uma descrição.", "error");
+                return;
+            }
+
+            if (tipo === 'RETIRADA' && DB.caixaSaldo < valor) {
+                exibirToast("Saldo insuficiente no caixa para essa retirada.", "error");
+                return;
+            }
+
+            if (tipo === 'INJEÇÃO') DB.caixaSaldo += valor;
+            if (tipo === 'RETIRADA') DB.caixaSaldo -= valor;
+
+            DB.movimentacoes.push({
+                data: new Date().toISOString().split('T')[0],
+                tipo: tipo,
+                desc: desc,
+                valor: valor
+            });
+
+            salvarBanco();
+            vInput.value = '';
+            dInput.value = '';
+            renderitaExtratoCaixaCompleto();
+            exibirToast(`Movimentação de ${tipo} realizada com sucesso!`, "success");
+        }
+
+        function renderizarCaixaExtrato() {
+            renderitaExtratoCaixaCompleto();
+        }
+
+        function renderitaExtratoCaixaCompleto() {
+            const corpo = document.getElementById('tbl-extrato-resumo');
+            corpo.innerHTML = '';
+            
+            const listaInvertida = [...DB.movimentacoes].reverse();
+            listaInvertida.forEach(mov => {
+                const tr = document.createElement('tr');
+                const cTipo = mov.tipo === 'INJEÇÃO' ? `<span class="green">${mov.tipo}</span>` : `<span class="red">${mov.tipo}</span>`;
+                tr.innerHTML = `
+                    <td>${formatarDataBR(mov.data)}</td>
+                    <td>${cTipo}</td>
+                    <td>${mov.desc}</td>
+                    <td>${formatarMoeda(mov.valor)}</td>
+                `;
+                corpo.appendChild(tr);
+            });
+        }
+
+        document.getElementById('form-deposito').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const nome = document.getElementById('dep-nome').value.trim();
+            const valor = parseFloat(document.getElementById('dep-valor').value);
+            const data = document.getElementById('dep-data').value;
+            const obs = document.getElementById('dep-obs').value.trim();
+
+            DB.depositos.push({ nome, valor, data, obs });
+            salvarBanco();
+            document.getElementById('form-deposito').reset();
+            renderizarDepositosBancarios();
+            exibirToast("Depósito anotado com sucesso!", "success");
+        });
+
+        document.getElementById('filtro-dep-nome').addEventListener('input', renderizarDepositosBancarios);
+        document.getElementById('filtro-dep-data').addEventListener('change', renderizarDepositosBancarios);
+
+        function renderizarDepositosBancarios() {
+            const fNome = document.getElementById('filtro-dep-nome').value.toLowerCase();
+            const fData = document.getElementById('filtro-dep-data').value;
+            const corpo = document.getElementById('tbl-depositos-corpo');
+            corpo.innerHTML = '';
+
+            let filtrados = DB.depositos.filter(d => {
+                const bateNome = d.nome.toLowerCase().includes(fNome);
+                const bateData = fData ? d.data === fData : true;
+                return bateNome && bateData;
+            });
+
+            let soma = 0;
+            filtrados.forEach(d => {
+                soma += d.valor;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>${d.nome}</strong></td>
+                    <td>${formatarDataBR(d.data)}</td>
+                    <td>${formatarMoeda(d.valor)}</td>
+                    <td style="color:var(--text-muted); font-size:0.8rem;">${d.obs || '-'}</td>
+                `;
+                corpo.appendChild(tr);
+            });
+
+            document.getElementById('dep-meta-info').innerText = `Total: ${formatarMoeda(soma)} | Qtd: ${filtrados.length}`;
+        }
+
+        // ============================================================================
+        // ENGENHARIA DE RENDERIZAÇÃO DE CLIENTES E PARCELAS ATIVAS
+        // ============================================================================
+        document.getElementById('filtro-cliente-nome').addEventListener('input', renderizarClientesLista);
+        document.getElementById('filtro-cliente-status').addEventListener('change', renderizarClientesLista);
+
+        function renderizarClientesLista() {
+            const container = document.getElementById('clientes-lista-container');
+            container.innerHTML = '';
+
+            const buscaNome = document.getElementById('filtro-cliente-nome').value.toLowerCase();
+            const filtroStatus = document.getElementById('filtro-cliente-status').value;
+            const hojeStr = new Date().toISOString().split('T')[0];
+
+            DB.clientes.forEach(cliente => {
+                let parcelas = cliente.divida.parcelas;
+                let tPendentes = parcelas.filter(p => p.status === 'PENDENTE' || p.status === 'PARCIAL').length;
+                let tAtrasadas = parcelas.filter(p => (p.status === 'PENDENTE' || p.status === 'PARCIAL') && p.dataVencimento < hojeStr).length;
+                
+                let passaFiltro = true;
+                if (buscaNome && !cliente.nome.toLowerCase().includes(buscaNome)) passaFiltro = false;
+                
+                if (filtroStatus === 'ativo' && tPendentes === 0) passaFiltro = false;
+                if (filtroStatus === 'quitado' && tPendentes > 0) passaFiltro = false;
+                if (filtroStatus === 'atrasado' && tAtrasadas === 0) passaFiltro = false;
+
+                if (!passaFiltro) return;
+
+                const card = document.createElement('div');
+                card.className = `client-card ${tAtrasadas > 0 ? 'border-danger' : ''}`;
+                
+                let infoStatusLine = tPendentes === 0 
+                    ? `<span class="green" style="font-weight:600;">[QUITADO]</span>` 
+                    : `<span>Parc. Restantes: <strong>${tPendentes}</strong> ${tAtrasadas > 0 ? `| <span class="red" style="font-weight:600;">Atrasadas: ${tAtrasadas}</span>` : ''}</span>`;
+
+                card.innerHTML = `
+                    <div class="client-header" onclick="this.parentElement.classList.toggle('open')">
+                        <div>
+                            <strong style="font-size:1.1rem;">${cliente.nome}</strong>
+                            <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">Tel: ${cliente.telefone || 'Não informado'} | CPF: ${cliente.cpf || 'Não informado'}</div>
+                        </div>
+                        <div>
+                            ${infoStatusLine}
+                        </div>
+                    </div>
+                    <div class="client-body">
+                        <div class="loan-box">
+                            <div class="loan-summary">
+                                <div><span>Capital Concedido</span><strong>${formatarMoeda(cliente.divida.capitalPuroOriginal)}</strong></div>
+                                <div><span>Montante com Juros</span><strong>${formatarMoeda(cliente.divida.valorTotalOriginal)}</strong></div>
+                                <div><span>Total Pago Até Agora</span><strong class="green">${formatarMoeda(calcularTotalPagoCliente(cliente))}</strong></div>
+                                <div><span>Saldo Restante</span><strong class="red">${formatarMoeda(calcularSaldoRestanteCliente(cliente))}</strong></div>
+                            </div>
+                            <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:1rem;"><strong>Obs:</strong> ${cliente.obs || 'Nenhuma observação configurada.'}</p>
+                            
+                            <h4>Histórico Analítico de Parcelas</h4>
+                            <div class="table-responsive" style="margin-top:0.5rem;">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Nº</th>
+                                            <th>Vencimento</th>
+                                            <th>Valor Parcela</th>
+                                            <th>Valor Saldo</th>
+                                            <th>Status</th>
+                                            <th>Ação</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${renderizarLinhasParcelasCliente(cliente)}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function renderizarLinhasParcelasCliente(cliente) {
+            let html = '';
+            const hojeStr = new Date().toISOString().split('T')[0];
+
+            cliente.divida.parcelas.forEach(p => {
+                let statusClass = 'pendente';
+                if (p.status === 'PAGO') statusClass = 'pago';
+                if (p.status === 'PARCIAL') statusClass = 'parcial';
+                if ((p.status === 'PENDENTE' || p.status === 'PARCIAL') && p.dataVencimento < hojeStr) statusClass = 'atrasado';
+
+                let acaoBtn = '';
+                if(p.status !== 'PAGO') {
+                    acaoBtn = `<button class="btn good small" onclick="abrirModalRecebimento('${cliente.id}', ${p.numero})">Receber</button>`;
+                } else {
+                    acaoBtn = `<span class="green" style="font-size:0.8rem;">Pago em ${formatarDataBR(p.pagamentos[p.pagamentos.length-1].dataBaixa)}</span>`;
+                }
+
+                html += `
+                    <tr>
+                        <td><strong>${p.numero}</strong></td>
+                        <td>${formatarDataBR(p.dataVencimento)}</td>
+                        <td>${formatarMoeda(p.valorOriginal)}</td>
+                        <td><strong>${formatarMoeda(p.valorSaldoDevedor)}</strong></td>
+                        <td><span class="status-dot ${statusClass}" title="${p.status}" onclick="alternarExibicaoHistoricoPgto('${cliente.id}', ${p.numero})"></span> <span style="font-size:0.8rem; text-transform:uppercase;">${p.status}</span></td>
+                        <td>${acaoBtn}</td>
+                    </tr>
+                    <tr class="history-row" id="hist_${cliente.id}_${p.numero}">
+                        <td colspan="6" style="padding: 0.5rem 1.5rem; font-size:0.8rem; background-color:rgba(0,0,0,0.15);">
+                            ${renderizarSubHistoricoPagamentos(p)}
+                        </td>
+                    </tr>
+                `;
+            });
+            return html;
+        }
+
+        function renderizarSubHistoricoPagamentos(parcela) {
+            if (!parcela.pagamentos || parcela.pagamentos.length === 0) {
+                return `<span style="color:var(--text-muted);">Nenhum pagamento ou abatimento realizado para esta parcela.</span>`;
+            }
+            let h = '<strong>Histórico de abatimentos:</strong><ul style="margin-left:1rem; margin-top:2px;">';
+            parcelas.pagamentos.forEach(pg => {
+                h += `<li>Baixado em ${formatarDataBR(pg.dataBaixa)} | Valor Pago: ${formatarMoeda(pg.valorPagoBruto)} (Amortizado: ${formatarMoeda(pg.amortizado)}, Juros: ${formatarMoeda(pg.jurosRec)})</li>`;
+            });
+            h += '</ul>';
+            return h;
+        }
+
+        function alternarExibicaoHistoricoPgto(cId, pNum) {
+            const el = document.getElementById(`hist_${cId}_${pNum}`);
+            if(el.style.display === 'table-row') {
+                el.style.display = 'none';
+            } else {
+                el.style.display = 'table-row';
+            }
+        }
+
+        // ============================================================================
+        // CONTROLADOR DO MODAL DE RECEBIMENTO & ENGENHARIA DE CÁLCULO DE PROPORÇÃO
+        // ============================================================================
+        let clienteSelecionadoId = null;
+        let parcelaSelecionadaNum = null;
+
+        function abrirModalRecebimento(cId, pNum) {
+            clienteSelecionadoId = cId;
+            parcelaSelecionadaNum = pNum;
+            
+            const cliente = DB.clientes.find(c => c.id === cId);
+            const parcela = cliente.divida.parcelas.find(p => p.numero === pNum);
+
+            document.getElementById('modal-rec-titulo').innerText = `Receber Parcela ${pNum} - ${cliente.nome}`;
+            document.getElementById('modal-rec-valor').value = parcela.valorSaldoDevedor.toFixed(2);
+            document.getElementById('modal-rec-data').value = new Date().toISOString().split('T')[0];
+            
+            document.getElementById('modal-rec-tipo').value = 'integral';
+            document.getElementById('grp-modal-parcial').style.display = 'none';
+
+            document.getElementById('modal-recebimento').style.display = 'flex';
+        }
+
+        document.getElementById('modal-rec-tipo').addEventListener('change', function() {
+            if(this.value === 'parcial') {
+                document.getElementById('grp-modal-parcial').style.display = 'block';
+            } else {
+                document.getElementById('grp-modal-parcial').style.display = 'none';
+                const cliente = DB.clientes.find(c => c.id === clienteSelecionadoId);
+                const parcela = cliente.divida.parcelas.find(p => p.numero === parcelaSelecionadaNum);
+                document.getElementById('modal-rec-valor').value = parcela.valorSaldoDevedor.toFixed(2);
+            }
+        });
+
+        document.getElementById('modal-rec-cancelar').addEventListener('click', () => {
+            document.getElementById('modal-recebimento').style.display = 'none';
+        });
+
+        document.getElementById('modal-rec-confirmar').addEventListener('click', function() {
+            const tipoRec = document.getElementById('modal-rec-tipo').value;
+            const valorPago = parseFloat(document.getElementById('modal-rec-valor').value);
+            const dataBaixa = document.getElementById('modal-rec-data').value;
+
+            if(!valorPago || valorPago <= 0) {
+                exibirToast("Insira um valor pago válido.", "error");
+                return;
+            }
+
+            const cliente = DB.clientes.find(c => c.id === clienteSelecionadoId);
+            const parcela = cliente.divida.parcelas.find(p => p.numero === parcelaSelecionadaNum);
+
+            if (valorPago > parcela.valorSaldoDevedor) {
+                exibirToast("O valor pago não pode ser superior ao saldo devedor atual da parcela.", "error");
+                return;
+            }
+
+            let proporcao = valorPago / parcela.valorOriginal;
+            let jurosRecebidoProporcional = parcela.valorJurosOrig * proporcao;
+            let capitalAmortizadoProporcional = parcela.valorCapitalPuro * proporcao;
+
+            if (tipoRec === 'integral' || valorPago === parcela.valorSaldoDevedor) {
+                let jaPagoProporcao = (parcela.valorOriginal - parcela.valorSaldoDevedor) / parcela.valorOriginal;
+                jurosRecebidoProporcional = parcela.valorJurosOrig * (1 - jaPagoProporcao);
+                capitalAmortizadoProporcional = parcela.valorCapitalPuro * (1 - jaPagoProporcao);
+                
+                parcela.valorSaldoDevedor = 0;
+                parcela.status = 'PAGO';
+            } else {
+                parcela.valorSaldoDevedor -= valorPago;
+                parcela.status = 'PARCIAL';
+            }
+
+            if(!parcela.pagamentos) parcela.pagamentos = [];
+            parcela.pagamentos.push({
+                dataBaixa: dataBaixa,
+                valorPagoBruto: valorPago,
+                amortizado: capitalAmortizadoProporcional,
+                jurosRec: jurosRecebidoProporcional
+            });
+
+            DB.caixaSaldo += valorPago;
+            DB.movimentacoes.push({
+                data: dataBaixa,
+                tipo: 'INJEÇÃO',
+                desc: `Rec. Parc ${parcela.numero} de ${cliente.nome} (${parcela.status})`,
+                valor: valorPago
+            });
+
+            salvarBanco();
+            document.getElementById('modal-recebimento').style.display = 'none';
+            exibirToast("Recebimento registrado com sucesso!", "success");
+            renderizarClientesLista();
+        });
+
+        // ============================================================================
+        // FILTROS DO RELATÓRIO GERAL E SELEÇÃO DE ESTRUTURAS
+        // ============================================================================
+        document.getElementById('btn-gerar-relatorio').addEventListener('click', gerenciarFiltrosRelatorio);
+
+        function gerenciarFiltrosRelatorio() {
+            const dataDe = document.getElementById('rel-data-de').value;
+            const dataAte = document.getElementById('rel-data-ate').value;
+            const filtroTipo = document.getElementById('rel-tipo').value;
+            
+            const corpo = document.getElementById('tbl-relatorio-corpo');
+            corpo.innerHTML = '';
+
+            let totalEntradasGerais = 0;
+            let totalLucroJurosGerais = 0;
+            let totalSaidasGerais = 0;
+
+            DB.movimentacoes.forEach(mov => {
+                if (dataDe && mov.data < dataDe) return;
+                if (dataAte && mov.data > dataAte) return;
+
+                let correspondeTipo = false;
+                if (filtroTipo === 'todos') correspondeTipo = true;
+                if (filtroTipo === 'recebimento' && mov.tipo === 'INJEÇÃO' && mov.desc.includes('Rec. Parc')) correspondeTipo = true;
+                if (filtroTipo === 'saida' && mov.tipo === 'RETIRADA') correspondeTipo = true;
+                
+                let jurosDestaMov = 0;
+                if (mov.desc.includes('Rec. Parc')) {
+                    try {
+                        let partes = mov.desc.split(' ');
+                        let numP = parseInt(partes[2]);
+                        let cNomeStr = mov.desc.split(' de ')[1].split(' (')[0];
+                        let cliObj = DB.clientes.find(c => c.nome === cNomeStr);
+                        if (cliObj) {
+                            let parcObj = cliObj.divida.parcelas.find(p => p.numero === numP);
+                            let pgtoObj = parcObj.pagamentos.find(pg => pg.dataBaixa === mov.data && pg.valorPagoBruto === mov.valor);
+                            if (pgtoObj) jurosDestaMov = pgtoObj.jurosRec;
+                        }
+                    } catch(e){}
+                }
+
+                if (filtroTipo === 'lucro' && jurosDestaMov > 0) correspondeTipo = true;
+                if (filtroTipo === 'amortizacao' && mov.desc.includes('Rec. Parc') && (mov.valor - jurosDestaMov) > 0) correspondeTipo = true;
+
+                if (!correspondeTipo) return;
+
+                if (mov.tipo === 'INJEÇÃO') totalEntradasGerais += mov.valor;
+                if (mov.tipo === 'RETIRADA') totalSaidasGerais += mov.valor;
+                totalLucroJurosGerais += jurosDestaMov;
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${formatarDataBR(mov.data)}</td>
+                    <td>-</td>
+                    <td>${mov.tipo}</td>
+                    <td>${mov.desc}</td>
+                    <td>${formatarMoeda(mov.valor)}</td>
+                    <td class="green">${jurosDestaMov > 0 ? formatarMoeda(jurosDestaMov) : '-'}</td>
+                `;
+                corpo.appendChild(tr);
+            });
+
+            DB.depositos.forEach(dep => {
+                if (dataDe && dep.data < dataDe) return;
+                if (dataAte && dep.data > dataAte) return;
+
+                if (filtroTipo !== 'todos' && filtroTipo !== 'deposito') return;
+
+                totalEntradasGerais += dep.valor;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${formatarDataBR(dep.data)}</td>
+                    <td><strong>${dep.nome}</strong></td>
+                    <td><span style="color:#29b6f6;">DEPÓSITO</span></td>
+                    <td>Depósito em Conta Corrente Bancária</td>
+                    <td>${formatarMoeda(dep.valor)}</td>
+                    <td>-</td>
+                `;
+                corpo.appendChild(tr);
+            });
+
+            document.getElementById('rel-t-entradas').innerText = formatarMoeda(totalEntradasGerais);
+            document.getElementById('rel-t-juros').innerText = formatarMoeda(totalLucroJurosGerais);
+            document.getElementById('rel-t-saidas').innerText = formatarMoeda(totalSaidasGerais);
+        }
+
+        // ============================================================================
+        // FUNÇÃO DO BALANCETE DE JUROS - ALTERADA CIRURGICAMENTE CONFORME REQUISITADO
+        // ============================================================================
+        function renderizarBalanceteJuros() {
+            const corpo = document.getElementById('tbl-balancete-corpo');
+            corpo.innerHTML = '';
+
+            let balanceteAgrupado = {};
+
+            DB.clientes.forEach(cliente => {
+                cliente.divida.parcelas.forEach(parcela => {
+                    if (parcela.pagamentos && parcela.pagamentos.length > 0) {
+                        parcela.pagamentos.forEach(pagamento => {
+                            
+                            // ==========================================
+                            // ALTERAÇÃO CIRÚRGICA: Definição da Competência
+                            // ==========================================
+                            // Modificado para capturar a competência com base na data de vencimento real da parcela
+                            let dataVencimento = new Date(parcela.dataVencimento + 'T00:00:00'); 
+                            
+                            let mes = String(dataVencimento.getMonth() + 1).padStart(2, '0');
+                            let ano = dataVencimento.getFullYear();
+                            
+                            let mesAnoChave = `${mes}/${ano}`;
+                            // ==========================================
+
+                            if (!balanceteAgrupado[mesAnoChave]) {
+                                balanceteAgrupado[mesAnoChave] = {
+                                    competencia: mesAnoChave,
+                                    lucroJuros: 0,
+                                    totalRecebido: 0
+                                };
+                            }
+
+                            balanceteAgrupado[mesAnoChave].lucroJuros += pagamento.jurosRec;
+                            balanceteAgrupado[mesAnoChave].totalRecebido += pagamento.valorPagoBruto;
+                        });
+                    }
+                });
+            });
+
+            const chavesOrdenadas = Object.keys(balanceteAgrupado).sort((a, b) => {
+                let partsA = a.split('/');
+                let partsB = b.split('/');
+                return new Date(partsA[1], partsA[0] - 1) - new Date(partsB[1], partsB[0] - 1);
+            });
+
+            if(chavesOrdenadas.length === 0) {
+                corpo.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Nenhum lucro de juros realizado até o momento.</td></tr>`;
+                return;
+            }
+
+            chavesOrdenadas.forEach(chave => {
+                const item = balanceteAgrupado[chave];
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>Competência ${item.competencia}</strong></td>
+                    <td class="green" style="font-weight:600;">${formatarMoeda(item.lucroJuros)}</td>
+                    <td>${formatarMoeda(item.totalRecebido)}</td>
+                    <td><span style="color:var(--text-muted); font-size:0.8rem;">🔒 Competência Consolidada</span></td>
+                `;
+                corpo.appendChild(tr);
+            });
+        }
+
+        // ============================================================================
+        // COBRANÇAS DO DIA & AUXILIARES E DASHBOARD
+        // ============================================================================
+        function renderizarCobrancasDoDia() {
+            const hojeStr = new Date().toISOString().split('T')[0];
+            const corpoHoje = document.getElementById('tbl-hoje-corpo');
+            const corpoAtrasados = document.getElementById('tbl-atrasados-corpo');
+            
+            corpoHoje.innerHTML = '';
+            corpoAtrasados.innerHTML = '';
+
+            let somaHoje = 0;
+            let somaAtrasado = 0;
+
+            DB.clientes.forEach(c => {
+                c.divida.parcelas.forEach(p => {
+                    if(p.status === 'PAGO') return;
+
+                    if(p.dataVencimento === hojeStr) {
+                        somaHoje += p.valorSaldoDevedor;
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `<td><strong>${c.nome}</strong></td><td>${p.numero}</td><td>${formatarMoeda(p.valorSaldoDevedor)}</td><td><span class="green">Hoje</span></td>`;
+                        corpoHoje.appendChild(tr);
+                    } else if (p.dataVencimento < hojeStr) {
+                        somaAtrasado += p.valorSaldoDevedor;
+                        let dias = Math.floor((new Date(hojeStr) - new Date(p.dataVencimento)) / (1000 * 60 * 60 * 24));
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `<td><strong>${c.nome}</strong></td><td>${p.numero}</td><td class="red">${formatarMoeda(p.valorSaldoDevedor)}</td><td><span class="red">${dias} dias</span></td>`;
+                        corpoAtrasados.appendChild(tr);
+                    }
+                });
+            });
+
+            document.getElementById('kpi-receber-hoje').innerText = formatarMoeda(somaHoje);
+            document.getElementById('kpi-total-atrasado').innerText = formatarMoeda(somaAtrasado);
+
+            if(corpoHoje.children.length === 0) corpoHoje.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Nenhum recebível agendado para hoje.</td></tr>`;
+            if(corpoAtrasados.children.length === 0) corpoAtrasados.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Nenhum cliente em atraso. Excelente!</td></tr>`;
+        }
+
+        function atualizarDashboard() {
+            const hojeStr = new Date().toISOString().split('T')[0];
+            document.getElementById('kpi-caixa').innerText = formatarMoeda(DB.caixaSaldo);
+
+            let capRua = 0;
+            let retEsp = 0;
+            let lucroPend = 0;
+            let v3d = 0;
+            let atrasadasQtd = 0;
+            let lucroSemana = 0;
+            let lucroMes = 0;
+
+            let data3Dias = new Date();
+            data3Dias.setDate(data3Dias.getDate() + 3);
+            let data3DiasStr = data3Dias.toISOString().split('T')[0];
+
+            let seteDiasAtras = new Date();
+            seteDiasAtras.setDate(seteDiasAtras.getDate() - 7);
+            let seteDiasAtrasStr = seteDiasAtras.toISOString().split('T')[0];
+
+            let trintaDiasAtras = new Date();
+            trintaDiasAtras.setDate(trintaDiasAtras.getDate() - 30);
+            let trintaDiasAtrasStr = trintaDiasAtras.toISOString().split('T')[0];
+
+            DB.clientes.forEach(c => {
+                c.divida.parcelas.forEach(p => {
+                    if (p.status !== 'PAGO') {
+                        capRua += p.valorCapitalPuro * (p.valorSaldoDevedor / p.valorOriginal);
+                        retEsp += p.valorSaldoDevedor;
+                        lucroPend += p.valorJurosOrig * (p.valorSaldoDevedor / p.valorOriginal);
+
+                        if(p.dataVencimento >= hojeStr && p.dataVencimento <= data3DiasStr) v3d++;
+                        if(p.dataVencimento < hojeStr) atrasadasQtd++;
+                    }
+
+                    if(p.pagamentos) {
+                        p.pagamentos.forEach(pg => {
+                            if(pg.dataBaixa >= seteDiasAtrasStr && pg.dataBaixa <= hojeStr) lucroSemana += pg.jurosRec;
+                            if(pg.dataBaixa >= trintaDiasAtrasStr && pg.dataBaixa <= hojeStr) lucroMes += pg.jurosRec;
+                        });
+                    }
+                });
+            });
+
+            document.getElementById('kpi-capital-rua').innerText = formatarMoeda(capRua);
+            document.getElementById('kpi-retorno-esperado').innerText = formatarMoeda(retEsp);
+            document.getElementById('kpi-lucro-esperado').innerText = formatarMoeda(lucroPend);
+            document.getElementById('kpi-vencendo-3d').innerText = v3d;
+            document.getElementById('kpi-atrasadas').innerText = atrasadasQtd;
+            document.getElementById('kpi-lucro-semana').innerText = formatarMoeda(lucroSemana);
+            document.getElementById('kpi-lucro-mes').innerText = formatarMoeda(lucroMes);
+        }
+
+        // ============================================================================
+        // UTILITÁRIOS GERAIS DO SISTEMA
+        // ============================================================================
+        function calcularTotalPagoCliente(cliente) {
+            let total = 0;
+            cliente.divida.parcelas.forEach(p => {
+                if(p.pagamentos) {
+                    p.pagamentos.forEach(pg => total += pg.valorPagoBruto);
+                }
+            });
+            return total;
+        }
+
+        function calcularSaldoRestanteCliente(cliente) {
+            let total = 0;
+            cliente.divida.parcelas.forEach(p => {
+                if(p.status !== 'PAGO') total += p.valorSaldoDevedor;
+            });
+            return total;
+        }
+
+        function formatarMoeda(v) {
+            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
+        }
+
+        function formatarDataBR(dStr) {
+            if(!dStr) return '-';
+            const partes = dStr.split('-');
+            if(partes.length !== 3) return dStr;
+            return `${partes[2]}/${partes[1]}/${partes[0]}`;
+        }
+
+        function exibirToast(msg, tipo = 'info') {
+            const container = document.getElementById('toast-container');
+            const t = document.createElement('div');
+            t.className = `toast ${tipo}`;
+            t.innerText = msg;
+            container.appendChild(t);
+            setTimeout(() => { t.remove(); }, 4000);
+        }
+
+        document.getElementById('sync-btn').addEventListener('click', function() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(DB, null, 4));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `Backup_RomaoCred_R30_${new Date().toISOString().split('T')[0]}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+            exibirToast("Arquivo de segurança gerado localmente!", "success");
+        });
+
+        function inicializarApp() {
+            carregarBanco();
+            atualizarDashboard();
+        }
+
+        window.addEventListener('load', () => {
+            // Inicializador passivo aguardando credencial de login
+        });
+    </script>
+</body>
+</html>
